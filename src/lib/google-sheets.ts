@@ -43,7 +43,7 @@ function createJWT(): string {
 }
 
 /** Get a valid access token, using cache when possible (~55 min TTL) */
-async function getAccessToken(): Promise<string> {
+export async function getAccessToken(): Promise<string> {
   if (cachedToken && Date.now() < cachedToken.expiresAt) {
     return cachedToken.token;
   }

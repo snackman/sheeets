@@ -45,6 +45,11 @@ async function fetchAllConferenceConfigsUncached(): Promise<ConferenceConfig[]> 
   }
 }
 
+/** Server-side: every configured conference (hidden and past included), [] on failure. */
+export async function getAllConferenceConfigs(): Promise<ConferenceConfig[]> {
+  return fetchAllConferenceConfigs();
+}
+
 /**
  * Server-side: fetch active conferences from Supabase, fall back to FALLBACK_TABS.
  * Use this in server components and API routes that need dynamic conferences.
