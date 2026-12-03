@@ -123,7 +123,7 @@ const nextConfig: NextConfig = {
     return [
       {
         source: '/miami',
-        destination: '/consensus',
+        destination: '/artbaselmiami',
         permanent: false,
       },
       {
@@ -143,6 +143,8 @@ const nextConfig: NextConfig = {
       { source: '/solana', destination: '/breakpoint2026', permanent: false },
       { source: '/das', destination: '/daslondon2026', permanent: false },
       { source: '/daslondon', destination: '/daslondon2026', permanent: false },
+      { source: '/basel', destination: '/artbaselmiami', permanent: false },
+      { source: '/artbasel', destination: '/artbaselmiami', permanent: false },
     ];
   },
 };
