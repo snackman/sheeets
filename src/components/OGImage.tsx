@@ -18,11 +18,13 @@ interface OGImageProps {
   isInItinerary?: boolean;
   onItineraryToggle?: (eventId: string) => void;
   friendsGoing?: FriendInfo[];
+  /** 'sm' is a 56px square thumbnail for dense list rows. */
+  size?: 'default' | 'sm';
 }
 
 export const imageCache = new Map<string, string | null>();
 
-export function OGImage({ url, eventId, rsvpUrl, onOpenLightbox, isInItinerary, onItineraryToggle, friendsGoing }: OGImageProps) {
+export function OGImage({ url, eventId, rsvpUrl, onOpenLightbox, isInItinerary, onItineraryToggle, friendsGoing, size = 'default' }: OGImageProps) {
   // Result of the last /api/og fetch, tagged with the url it was for so a url
   // change falls back to the shared cache (or "loading") without an effect.
   const [fetched, setFetched] = useState<{ url: string; imageUrl: string | null } | null>(null);
@@ -85,7 +87,9 @@ export function OGImage({ url, eventId, rsvpUrl, onOpenLightbox, isInItinerary, 
     <>
       <div
         ref={ref}
-        className="shrink-0 w-[88px] sm:w-[106px] rounded-lg overflow-hidden bg-[var(--theme-bg-tertiary)]/50 self-center cursor-pointer"
+        className={`shrink-0 rounded-lg overflow-hidden bg-[var(--theme-bg-tertiary)]/50 cursor-pointer ${
+          size === 'sm' ? 'w-14 h-14 self-start' : 'w-[88px] sm:w-[106px] self-center'
+        }`}
         onClick={(e) => {
           e.stopPropagation();
           if (!imageUrl) return;
@@ -103,16 +107,16 @@ export function OGImage({ url, eventId, rsvpUrl, onOpenLightbox, isInItinerary, 
           <img
             src={thumbUrl(imageUrl, 320)}
             srcSet={thumbSrcSet(imageUrl, [176, 320])}
-            sizes="(min-width: 640px) 106px, 88px"
+            sizes={size === 'sm' ? '56px' : '(min-width: 640px) 106px, 88px'}
             alt=""
-            className="w-full h-auto rounded-lg"
+            className={size === 'sm' ? 'w-full h-full object-cover rounded-lg' : 'w-full h-auto rounded-lg'}
             loading="lazy"
             decoding="async"
             onError={() => setError(true)}
           />
         )}
         {!loaded && (
-          <div className="w-full h-[88px] sm:h-[106px] animate-pulse bg-[var(--theme-bg-tertiary)]/50" />
+          <div className={`w-full animate-pulse bg-[var(--theme-bg-tertiary)]/50 ${size === 'sm' ? 'h-14' : 'h-[88px] sm:h-[106px]'}`} />
         )}
       </div>
 

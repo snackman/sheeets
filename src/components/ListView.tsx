@@ -1,20 +1,27 @@
 'use client';
 
-import { memo, useMemo, useEffect, useRef, useState, useCallback } from 'react';
+import { memo, useMemo, useEffect, useLayoutEffect, useRef, useState, useCallback } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ETHDenverEvent, ReactionEmoji, NativeAd, FriendInfo } from '@/lib/types';
 import { formatDateLabel } from '@/lib/utils';
 import { sortByStartTime } from '@/lib/time-parse';
 import {
-  selectStickyDateHeader,
-  stickyDateHeaderEquals,
-  type DateHeaderOffset,
-  type StickyDateHeaderValue,
-} from '@/lib/sticky-date-header';
+  activeDateAtOffset,
+  availableDayParts,
+  buildStripDays,
+  findDayHeaderIndex,
+  findDayPartIndex,
+  getTodayISO,
+  splitPastDays,
+  type DayPart,
+} from '@/lib/day-strip';
+import { useIsClient } from '@/hooks/useIsClient';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { EventCard } from './EventCard';
 import NativeAdCard from './NativeAdCard';
 import { imageCache, FlyerLightbox } from './OGImage';
 import { EmptyEvents } from './EmptyEvents';
+import { DayStrip } from './DayStrip';
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -63,7 +70,7 @@ interface DateGroup {
 
 type VirtualListItem =
   | { kind: 'date-header'; dateISO: string; label: string; eventCount: number }
-  | { kind: 'event'; event: ETHDenverEvent }
+  | { kind: 'event'; event: ETHDenverEvent; featured?: boolean }
   | { kind: 'ad'; ad: NativeAd };
 
 /* ------------------------------------------------------------------ */
@@ -103,7 +110,7 @@ function buildFlatList(
     const dateFeatured = featuredByDate.get(group.dateISO);
     if (dateFeatured) {
       for (const event of dateFeatured) {
-        items.push({ kind: 'event', event });
+        items.push({ kind: 'event', event, featured: true });
         globalEventIndex++;
       }
     }
@@ -122,6 +129,30 @@ function buildFlatList(
 
   return items;
 }
+
+/**
+ * Stable virtualizer keys, so measured row heights stay attached to their
+ * item when the list changes (index keys would hand a card's height to
+ * whichever item lands on that index next). Repeats of one event, e.g. a
+ * featured event listed twice in its day, get a suffix.
+ */
+function buildItemKeys(items: VirtualListItem[]): string[] {
+  const seen = new Map<string, number>();
+  return items.map((item, i) => {
+    const base =
+      item.kind === 'date-header' ? `h:${item.dateISO}`
+      : item.kind === 'event' ? `e:${item.event.id}`
+      : `a:${item.ad.id}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    return n === 0 ? base : `${base}#${n}`;
+  });
+}
+
+/** Rough heights used until a row has been measured. */
+const ESTIMATE_HEADER = 44;
+const ESTIMATE_AD = 120;
+const ESTIMATE_EVENT = 96;
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
@@ -184,32 +215,68 @@ export const ListView = memo(function ListView({
   const internalRef = useRef<HTMLDivElement>(null);
   const containerRef = scrollContainerRef ?? internalRef;
 
+  const itemKeys = useMemo(() => buildItemKeys(flatItems), [flatItems]);
+  // Dense rows are for phones; wider screens keep the regular card.
+  const isPhone = useMediaQuery('(max-width: 639.98px)');
+
+  /* ---- day strip ---- */
+  const isClient = useIsClient();
+  const todayISO = isClient ? getTodayISO(conference) : null;
+  const stripDays = useMemo(() => buildStripDays(events), [events]);
+  const stripRef = useRef<HTMLDivElement>(null);
+  // The strip sits at the top of the scroll container, so the rows start below it.
+  const [stripHeight, setStripHeight] = useState(0);
+  const hasStrip = stripDays.length > 0;
+  useLayoutEffect(() => {
+    const el = stripRef.current;
+    if (!el) return;
+    // The strip changes height at the sm breakpoint (one row vs two), so keep watching it.
+    const measure = () => setStripHeight((prev) => (prev === el.offsetHeight ? prev : el.offsetHeight));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasStrip]);
+
   /* ---- virtualizer ---- */
+  // Row heights come from the default ResizeObserver measurement. Don't call
+  // virtualizer.measure() on data changes: it discards every measured height
+  // and mounted rows never resize again, which left cards overlapping.
   const virtualizer = useVirtualizer({
     count: flatItems.length,
     getScrollElement: () => containerRef.current,
+    getItemKey: (index) => itemKeys[index] ?? index,
     estimateSize: (index) => {
       const item = flatItems[index];
-      if (item.kind === 'date-header') return 44;
-      if (item.kind === 'ad') return 120;
-      return 180; // event card estimate
+      if (!item) return ESTIMATE_EVENT;
+      if (item.kind === 'date-header') return ESTIMATE_HEADER;
+      if (item.kind === 'ad') return ESTIMATE_AD;
+      return ESTIMATE_EVENT;
     },
     overscan: 4,
     initialOffset: 0,
-    measureElement: (el) => {
-      // Include the item's actual height (padding is part of the element)
-      return el.getBoundingClientRect().height;
-    },
+    scrollMargin: stripHeight,
+    scrollPaddingStart: stripHeight,
   });
 
-  /* ---- force virtualizer to recalculate once scroll container is mounted ---- */
+  /* ---- start at the top when the result set changes; once the event is
+          underway, open on today instead of on days that are over ---- */
+  const startedRef = useRef(false);
   useEffect(() => {
-    if (containerRef.current) {
-      containerRef.current.scrollTop = 0;
-      virtualizer.scrollToOffset(0);
-      virtualizer.measure();
+    const el = containerRef.current;
+    if (!el) return;
+    el.scrollTop = 0;
+    if (startedRef.current || !todayISO || flatItems.length === 0) return;
+    startedRef.current = true;
+    const { past, current } = splitPastDays(stripDays, todayISO);
+    const today = current.find((d) => d.dateISO >= todayISO);
+    if (past.length > 0 && today) {
+      const idx = findDayHeaderIndex(flatItems, today.dateISO);
+      if (idx > 0) virtualizer.scrollToIndex(idx, { align: 'start' });
     }
-  }, [virtualizer, containerRef, flatItems]);
+    // flatItems is read once, on the first populated render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, todayISO, containerRef]);
 
   /* ---- flyer lightbox navigation ---- */
   const [lightboxEventIndex, setLightboxEventIndex] = useState<number | null>(null);
@@ -287,7 +354,7 @@ export const ListView = memo(function ListView({
     }
   }, [canNext, eventIndices, lightboxPosInEvents, hasImageAtPos]);
 
-  /* ---- sticky date header overlay ---- */
+  /* ---- which day is in view (drives the strip's highlighted chip) ---- */
   // Indices of date-header items within flatItems (recomputed only when
   // flatItems identity changes, not on every scroll event).
   const dateHeaderIndices = useMemo(
@@ -298,46 +365,35 @@ export const ListView = memo(function ListView({
     [flatItems],
   );
 
-  const [stickyHeader, setStickyHeader] = useState<StickyDateHeaderValue | null>(null);
+  const [activeDateISO, setActiveDateISO] = useState<string | null>(null);
 
-  const updateStickyHeader = useCallback(() => {
+  const updateActiveDate = useCallback(() => {
     const scrollEl = containerRef.current;
     if (!scrollEl) return;
 
-    const scrollTop = scrollEl.scrollTop;
-
-    const headers: DateHeaderOffset[] = dateHeaderIndices.map((index) => {
+    // Header offsets are relative to the start of the rows (below the strip).
+    const headers = dateHeaderIndices.map((index) => {
       const item = flatItems[index];
-      const offset = virtualizer.getOffsetForIndex(index, 'start');
+      const cached = virtualizer.measurementsCache[index];
       return {
-        label: item.kind === 'date-header' ? item.label : '',
-        eventCount: item.kind === 'date-header' ? item.eventCount : 0,
-        start: offset ? offset[0] : 0,
+        dateISO: item.kind === 'date-header' ? item.dateISO : '',
+        start: cached ? cached.start - virtualizer.options.scrollMargin : 0,
       };
     });
 
-    const next = selectStickyDateHeader(headers, scrollTop);
-
-    setStickyHeader((prev) => (stickyDateHeaderEquals(prev, next) ? prev : next));
+    const next = activeDateAtOffset(headers, scrollEl.scrollTop + 1);
+    setActiveDateISO((prev) => (prev === next ? prev : next));
   }, [containerRef, dateHeaderIndices, flatItems, virtualizer]);
 
-  // Attach scroll listener for sticky header
   useEffect(() => {
     const scrollEl = containerRef.current;
     if (!scrollEl) return;
 
-    // Initial computation
-    updateStickyHeader();
+    updateActiveDate();
 
-    const handleScroll = () => updateStickyHeader();
-    scrollEl.addEventListener('scroll', handleScroll, { passive: true });
-    return () => scrollEl.removeEventListener('scroll', handleScroll);
-  }, [containerRef, updateStickyHeader]);
-
-  // Also update when items change
-  useEffect(() => {
-    updateStickyHeader();
-  }, [flatItems, updateStickyHeader]);
+    scrollEl.addEventListener('scroll', updateActiveDate, { passive: true });
+    return () => scrollEl.removeEventListener('scroll', updateActiveDate);
+  }, [containerRef, updateActiveDate, stripHeight]);
 
   /* ---- scrollToEventId support ---- */
   useEffect(() => {
@@ -350,6 +406,22 @@ export const ListView = memo(function ListView({
     }
   }, [scrollToEventId, flatItems, virtualizer]);
 
+  /* ---- day strip actions ---- */
+  const availableParts = useMemo(() => availableDayParts(flatItems, activeDateISO), [flatItems, activeDateISO]);
+
+  const handleSelectDay = useCallback((dateISO: string) => {
+    const idx = findDayHeaderIndex(flatItems, dateISO);
+    if (idx < 0) return;
+    virtualizer.scrollToIndex(idx, { align: 'start' });
+    setActiveDateISO(dateISO);
+  }, [flatItems, virtualizer]);
+
+  const handleSelectPart = useCallback((part: DayPart) => {
+    if (!activeDateISO) return;
+    const idx = findDayPartIndex(flatItems, activeDateISO, part);
+    if (idx >= 0) virtualizer.scrollToIndex(idx, { align: 'start' });
+  }, [flatItems, activeDateISO, virtualizer]);
+
   /* ---- empty state ---- */
   if (events.length === 0) {
     return (
@@ -361,23 +433,18 @@ export const ListView = memo(function ListView({
 
   return (
     <div className="max-w-3xl mx-auto px-2 sm:px-4 pb-8 relative">
-      {/* Overlay sticky date header. The sticky wrapper itself always renders
-          at zero height so toggling the header inside it never shifts list
-          layout (that shift was the root cause of the scroll-to-top flash). */}
-      <div className="sticky top-0 z-[var(--z-sticky)] h-0">
-        {stickyHeader && (
-          <div className="absolute top-0 left-0 w-full bg-[var(--theme-date-sep-bg)] py-2 -mx-2 px-2 sm:-mx-4 sm:px-4 border-b border-[var(--theme-date-sep-border)] rounded-lg">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-[var(--theme-date-sep-text)]">
-                {stickyHeader.label}
-              </h2>
-              <span className="text-xs text-[var(--theme-date-sep-muted)] font-medium">
-                {stickyHeader.eventCount} event{stickyHeader.eventCount !== 1 ? 's' : ''}
-              </span>
-            </div>
-          </div>
-        )}
-      </div>
+      {/* Sticky day strip: jump to a day or part of the day. It also tells you
+          which day you're in, so there's no separate floating date header. */}
+      <DayStrip
+        containerRef={stripRef}
+        className="sticky top-0 z-[var(--z-sticky)] -mx-2 sm:-mx-4"
+        days={stripDays}
+        todayISO={todayISO}
+        activeDateISO={activeDateISO}
+        availableParts={availableParts}
+        onSelectDay={handleSelectDay}
+        onSelectPart={handleSelectPart}
+      />
 
       {/* Virtual list container */}
       <div
@@ -400,11 +467,11 @@ export const ListView = memo(function ListView({
                 top: 0,
                 left: 0,
                 width: '100%',
-                transform: `translateY(${virtualRow.start}px)`,
+                transform: `translateY(${virtualRow.start - virtualizer.options.scrollMargin}px)`,
               }}
             >
               {item.kind === 'date-header' ? (
-                /* In-flow date header (hidden behind sticky overlay once scrolled past) */
+                /* Date header, in the flow of the list */
                 <div className={`py-2 border-b border-[var(--theme-date-sep-border)] bg-[var(--theme-date-sep-bg)] -mx-2 px-2 sm:-mx-4 sm:px-4 rounded-lg ${virtualRow.index === 0 ? '' : 'mt-4'}`}>
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-bold text-[var(--theme-date-sep-text)]">
@@ -416,7 +483,7 @@ export const ListView = memo(function ListView({
                   </div>
                 </div>
               ) : item.kind === 'ad' ? (
-                <div className="pt-3">
+                <div className="pt-2">
                   <NativeAdCard
                     ad={item.ad}
                     conference={conference}
@@ -425,8 +492,9 @@ export const ListView = memo(function ListView({
                   />
                 </div>
               ) : (
-                <div className="pt-3">
+                <div className="pt-2">
                   <EventCard
+                    dense={isPhone}
                     event={item.event}
                     isInItinerary={itinerary?.has(item.event.id)}
                     onItineraryToggle={onItineraryToggle}
