@@ -35,6 +35,7 @@ import type { ABTest, ETHDenverEvent } from '@/lib/types';
 import { resolveItemVariants, getVisitorId } from '@/lib/ab-testing';
 import { Header } from './Header';
 import { FilterBar } from './FilterBar';
+import { OnboardingBanner } from './OnboardingBanner';
 import { ViewToolbar } from './ViewToolbar';
 import { ListView } from './ListView';
 import { GalleryView } from './GalleryView';
@@ -567,16 +568,18 @@ export function EventApp({ initialConference, initialEvents, initialConferenceTa
     [filteredEvents, itinerary]
   );
 
-  // Onboarding wizard for first-time users
+  // First-time users see a small dismissible banner instead of an auto-opened wizard.
   // Decided during the commit that hydrates the page (useSyncExternalStore re-renders
-  // synchronously before paint), so there is no flash of the page-then-wizard.
+  // synchronously before paint), so there is no flash of the banner for returning users.
   const onboardingPending = useSyncExternalStore(
     subscribeNoop,
     readOnboardingPending,
     () => false,
   );
   const [onboardingOverride, setOnboardingOverride] = useState<boolean | null>(null);
-  const showOnboarding = onboardingOverride ?? onboardingPending;
+  // The wizard only opens on request (banner click or the header "?"), never on its own.
+  const showOnboarding = onboardingOverride ?? false;
+  const showOnboardingBanner = onboardingPending && onboardingOverride === null;
   const setShowOnboarding = setOnboardingOverride;
   const onboardingMounted = useHasOpened(showOnboarding);
   const handleOpenIntro = useCallback(() => setOnboardingOverride(true), []);
@@ -598,7 +601,11 @@ export function EventApp({ initialConference, initialEvents, initialConferenceTa
   );
 
   const handleOnboardingDismiss = useCallback(() => {
-    localStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETED, '1');
+    try {
+      localStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETED, '1');
+    } catch {
+      // storage unavailable (private mode / blocked) — still close
+    }
     setShowOnboarding(false);
   }, [setShowOnboarding]);
 
@@ -711,6 +718,7 @@ export function EventApp({ initialConference, initialEvents, initialConferenceTa
           onExpandedChange={setFiltersExpanded}
           friendEventCount={friendEventCount}
           orgEventCount={orgEventCount}
+          resultCount={filteredEvents.length}
         />
         <ViewToolbar viewMode={viewMode} onViewChange={setViewMode} eventCount={filteredEvents.length} timeZoneLabel={timeZoneLabel} />
         {failedConference && failedConference === filters.conference && (
@@ -722,6 +730,10 @@ export function EventApp({ initialConference, initialEvents, initialConferenceTa
           </div>
         )}
       </div>
+
+      {showOnboardingBanner && (
+        <OnboardingBanner onOpen={handleOpenIntro} onDismiss={handleOnboardingDismiss} />
+      )}
 
       {/* Main content area */}
       {viewMode === 'map' ? (
