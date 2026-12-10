@@ -8,7 +8,7 @@ import { trackEventClick, trackCopyEventLink, trackFriendsGoingOpen, trackFriend
 import { trackAdEvent } from '@/lib/ad-tracking';
 import { trackEvent } from '@/lib/event-tracking';
 import { formatFriendsText } from '@/lib/user-display';
-import { shortenAddress, venueLabel, isSafeHttpUrl } from '@/lib/utils';
+import { shortenAddress, venueLabel, formatTimeRange, isSafeHttpUrl } from '@/lib/utils';
 import { distanceMeters } from '@/lib/geo';
 import { AddressLink } from './AddressLink';
 import { StarButton } from './StarButton';
@@ -220,8 +220,9 @@ export const EventCard = memo(function EventCard({
 
   if (dense) {
     const venue = venueLabel(event.address);
-    const startLabel = event.isAllDay ? 'All day' : event.startTime;
-    const endLabel = !event.isAllDay && event.endTime ? event.endTime : '';
+    const allDay = formatTimeRange(event) === 'All day';
+    const startLabel = allDay ? 'All day' : event.startTime;
+    const endLabel = !allDay && event.endTime ? event.endTime : '';
     const distance = userLocation && event.lat && event.lng
       ? (() => {
           const m = distanceMeters(userLocation.lat, userLocation.lng, event.lat, event.lng);
@@ -306,6 +307,10 @@ export const EventCard = memo(function EventCard({
             <p className="text-xs text-[var(--theme-text-muted)] truncate mt-0.5">
               {[venue, event.organizer, distance].filter(Boolean).join(' · ')}
             </p>
+          )}
+
+          {event.note && (
+            <p className="text-[var(--theme-text-faint)] text-xs italic truncate">{event.note}</p>
           )}
 
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0 mt-1 tap:gap-x-3">

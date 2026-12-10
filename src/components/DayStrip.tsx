@@ -104,7 +104,7 @@ export const DayStrip = memo(function DayStrip({
             type="button"
             disabled={!availableParts[part.id]}
             onClick={() => onSelectPart(part.id)}
-            className="hit-44 px-2.5 py-0.5 rounded-md text-xs font-medium text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] hover:bg-[var(--theme-bg-tertiary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            className="hit-44 px-2.5 py-0.5 rounded-lg text-xs font-medium text-[var(--theme-text-secondary)] hover:text-[var(--theme-text-primary)] hover:bg-[var(--theme-bg-tertiary)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
             {part.label}
           </button>

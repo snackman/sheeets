@@ -16,6 +16,7 @@ import {
   type DayPart,
 } from '@/lib/day-strip';
 import { useIsClient } from '@/hooks/useIsClient';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { EventCard } from './EventCard';
 import NativeAdCard from './NativeAdCard';
 import { imageCache, FlyerLightbox } from './OGImage';
@@ -141,7 +142,7 @@ function buildItemKeys(items: VirtualListItem[]): string[] {
     const base =
       item.kind === 'date-header' ? `h:${item.dateISO}`
       : item.kind === 'event' ? `e:${item.event.id}`
-      : `a:${i}`;
+      : `a:${item.ad.id}`;
     const n = seen.get(base) ?? 0;
     seen.set(base, n + 1);
     return n === 0 ? base : `${base}#${n}`;
@@ -215,6 +216,8 @@ export const ListView = memo(function ListView({
   const containerRef = scrollContainerRef ?? internalRef;
 
   const itemKeys = useMemo(() => buildItemKeys(flatItems), [flatItems]);
+  // Dense rows are for phones; wider screens keep the regular card.
+  const isPhone = useMediaQuery('(max-width: 639.98px)');
 
   /* ---- day strip ---- */
   const isClient = useIsClient();
@@ -223,10 +226,17 @@ export const ListView = memo(function ListView({
   const stripRef = useRef<HTMLDivElement>(null);
   // The strip sits at the top of the scroll container, so the rows start below it.
   const [stripHeight, setStripHeight] = useState(0);
+  const hasStrip = stripDays.length > 0;
   useLayoutEffect(() => {
-    const h = stripRef.current?.offsetHeight ?? 0;
-    setStripHeight((prev) => (prev === h ? prev : h));
-  }, [stripDays.length]);
+    const el = stripRef.current;
+    if (!el) return;
+    // The strip changes height at the sm breakpoint (one row vs two), so keep watching it.
+    const measure = () => setStripHeight((prev) => (prev === el.offsetHeight ? prev : el.offsetHeight));
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hasStrip]);
 
   /* ---- virtualizer ---- */
   // Row heights come from the default ResizeObserver measurement. Don't call
@@ -484,7 +494,7 @@ export const ListView = memo(function ListView({
               ) : (
                 <div className="pt-2">
                   <EventCard
-                    dense
+                    dense={isPhone}
                     event={item.event}
                     isInItinerary={itinerary?.has(item.event.id)}
                     onItineraryToggle={onItineraryToggle}

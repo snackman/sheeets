@@ -106,6 +106,15 @@ describe('day part jumps', () => {
     expect(findDayPartIndex(items, '2026-12-04', 'morning')).toBe(9);
   });
 
+  it('only counts a part when an event starts inside its window', () => {
+    const eveningOnly: StripListItem[] = [
+      { kind: 'date-header', dateISO: '2026-12-05' },
+      { kind: 'event', event: ev('e1', '2026-12-05', '6:00p') },
+      { kind: 'event', event: ev('e2', '2026-12-05', '9:00p') },
+    ];
+    expect(availableDayParts(eveningOnly, '2026-12-05')).toEqual({ morning: false, afternoon: false, evening: true });
+  });
+
   it('reports which parts have something to jump to', () => {
     expect(availableDayParts(items, '2026-12-03')).toEqual({ morning: true, afternoon: true, evening: true });
     expect(availableDayParts(items, '2026-12-04')).toEqual({ morning: true, afternoon: false, evening: false });

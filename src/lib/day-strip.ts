@@ -95,21 +95,24 @@ export function findDayHeaderIndex(items: StripListItem[], dateISO: string): num
 }
 
 /**
- * Index of the first timed event on `dateISO` that starts at or after the
- * given part of the day, or -1 when the day has none. Relies on the day's
+ * Index of the first timed event on `dateISO` that starts within the given
+ * part of the day (6a-12p, 12p-5p, 5p-midnight), or -1 when the day has none. Relies on the day's
  * events being sorted by start time (as both views do) and ignores featured
  * rows, which are pinned to the top of the day regardless of time.
  */
 export function findDayPartIndex(items: StripListItem[], dateISO: string, part: DayPart): number {
   const headerIdx = findDayHeaderIndex(items, dateISO);
   if (headerIdx < 0) return -1;
-  const threshold = DAY_PARTS.find((p) => p.id === part)!.startMinutes;
+  const idxPart = DAY_PARTS.findIndex((p) => p.id === part);
+  const threshold = DAY_PARTS[idxPart].startMinutes;
+  // A part only counts if an event starts inside its window, before the next part begins.
+  const limit = idxPart + 1 < DAY_PARTS.length ? DAY_PARTS[idxPart + 1].startMinutes : 24 * 60;
   for (let i = headerIdx + 1; i < items.length; i++) {
     const it = items[i];
     if (it.kind === 'date-header') break;
     if (it.kind !== 'event' || !it.event || it.featured || it.event.isAllDay) continue;
     const minutes = parseTimeToMinutes(it.event.startTime);
-    if (minutes !== null && minutes >= threshold) return i;
+    if (minutes !== null && minutes >= threshold && minutes < limit) return i;
   }
   return -1;
 }

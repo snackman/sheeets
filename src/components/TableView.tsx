@@ -491,14 +491,14 @@ export const TableView = memo(function TableView({
         onScroll={handleScroll}
         className="overflow-auto rounded-lg border border-[var(--theme-border-primary)] flex-1 min-h-0 min-w-0 overscroll-none"
       >
-        <table className="w-full text-sm text-left md:table-fixed" style={{ minWidth: Math.max(640, fixedColsWidth + tagsColWidth + 420) }}>
+        <table className="w-full text-sm text-left table-fixed" style={{ minWidth: Math.max(640, fixedColsWidth + tagsColWidth + 420) }}>
           {/* star, friends (signed in), when, organizer, event, where, tags. No stray
               whitespace in here: text nodes are invalid inside <colgroup>. */}
           <colgroup>
             <col style={{ width: STAR_COL_W }} />
             {showFriends && <col style={{ width: FRIENDS_COL_W }} />}
             <col style={{ width: WHEN_COL_W }} />
-            <col style={{ width: `calc((100% - ${fixedColsWidth}px - ${tagsColWidth}px) * 0.22)` }} />
+            <col className="hidden sm:table-column" style={{ width: `calc((100% - ${fixedColsWidth}px - ${tagsColWidth}px) * 0.22)` }} />
             <col style={{ width: `calc((100% - ${fixedColsWidth}px - ${tagsColWidth}px) * 0.50)` }} />
             <col style={{ width: `calc((100% - ${fixedColsWidth}px - ${tagsColWidth}px) * 0.28)` }} />
             <col style={{ width: tagsColWidth }} />
