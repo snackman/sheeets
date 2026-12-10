@@ -312,9 +312,11 @@ interface AddressLinkProps {
   eventId?: string;
   eventName?: string;
   isPrivatePin?: boolean;
+  /** Accessible name for the button, for when the children are an icon or may be empty. */
+  ariaLabel?: string;
 }
 
-export function AddressLink({ address, navAddress, lat, lng, className, children, eventId, eventName, isPrivatePin }: AddressLinkProps) {
+export function AddressLink({ address, navAddress, lat, lng, className, children, eventId, eventName, isPrivatePin, ariaLabel }: AddressLinkProps) {
   const [open, setOpen] = useState(false);
   const destination = navAddress || address;
 
@@ -339,7 +341,7 @@ export function AddressLink({ address, navAddress, lat, lng, className, children
 
   return (
     <>
-      <button onClick={handleClick} className={`${className ?? ''} cursor-pointer text-left`}>
+      <button onClick={handleClick} aria-label={ariaLabel} className={`${className ?? ''} cursor-pointer text-left`}>
         {children}
       </button>
       <NavigationSheet

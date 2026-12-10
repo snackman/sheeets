@@ -1,7 +1,8 @@
 'use client';
 
 import { thumbUrl, thumbSrcSet } from '@/lib/image-url';
-import { useMemo, useState, useCallback, useEffect } from 'react';
+import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
+import { useVirtualizer } from '@tanstack/react-virtual';
 import type { ETHDenverEvent, ReactionEmoji, FriendInfo } from '@/lib/types';
 import { formatDateLabel } from '@/lib/utils';
 import { sortByStartTime } from '@/lib/time-parse';
@@ -10,6 +11,13 @@ import { TAG_ICONS } from './TagBadge';
 import { StarButton } from './StarButton';
 import { imageCache, FlyerLightbox } from './OGImage';
 import { EmptyEvents } from './EmptyEvents';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import {
+  selectStickyDateHeader,
+  stickyDateHeaderEquals,
+  type DateHeaderOffset,
+  type StickyDateHeaderValue,
+} from '@/lib/sticky-date-header';
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -39,6 +47,15 @@ interface DateGroup {
   label: string;
   events: ETHDenverEvent[];
 }
+
+/** A date header or one row of cards, so the grid can be virtualised row by row. */
+type GalleryItem =
+  | { kind: 'header'; dateISO: string; label: string; count: number; first: boolean }
+  | { kind: 'row'; events: ETHDenverEvent[]; startIndex: number };
+
+/** Rough row height until measured: a square card plus the grid gap. */
+const FALLBACK_ROW_ESTIMATE = 220;
+const HEADER_ESTIMATE = 44;
 
 /* ------------------------------------------------------------------ */
 /* GalleryCard                                                         */
@@ -237,6 +254,7 @@ function GalleryCard({
 
 export function GalleryView({
   events,
+  scrollContainerRef,
   itinerary,
   onItineraryToggle,
   friendsByEvent,
@@ -331,6 +349,68 @@ export function GalleryView({
     });
   }, [canNext, hasImage, allEvents.length]);
 
+  /* ---- virtualised rows of cards ---- */
+  const isLarge = useMediaQuery('(min-width: 1024px)');
+  const isMedium = useMediaQuery('(min-width: 768px)');
+  const columns = isLarge ? 4 : isMedium ? 3 : 2;
+
+  const items = useMemo<GalleryItem[]>(() => {
+    const out: GalleryItem[] = [];
+    let startIndex = 0;
+    dateGroups.forEach((group, groupIdx) => {
+      out.push({ kind: 'header', dateISO: group.dateISO, label: group.label, count: group.events.length, first: groupIdx === 0 });
+      for (let i = 0; i < group.events.length; i += columns) {
+        out.push({ kind: 'row', events: group.events.slice(i, i + columns), startIndex: startIndex + i });
+      }
+      startIndex += group.events.length;
+    });
+    return out;
+  }, [dateGroups, columns]);
+
+  const internalRef = useRef<HTMLDivElement>(null);
+  const containerRef = scrollContainerRef ?? internalRef;
+
+  // eslint-disable-next-line react-hooks/incompatible-library -- same as ListView
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => containerRef.current,
+    getItemKey: (index) => {
+      const item = items[index];
+      if (!item) return index;
+      return item.kind === 'header' ? `h:${item.dateISO}` : `r:${item.events[0]?.id}`;
+    },
+    estimateSize: (index) => {
+      if (items[index]?.kind === 'header') return HEADER_ESTIMATE;
+      const width = containerRef.current?.clientWidth;
+      // card is square: (content width - gaps) / columns, plus the grid's top margin
+      return width ? Math.round((Math.min(width, 1152) - 32 - (columns - 1) * 12) / columns) + 12 : FALLBACK_ROW_ESTIMATE;
+    },
+    overscan: 3,
+  });
+
+  // Day label stuck to the top while a day's grid scrolls past.
+  const [stickyHeader, setStickyHeader] = useState<StickyDateHeaderValue | null>(null);
+  const updateStickyHeader = useCallback(() => {
+    const scrollEl = containerRef.current;
+    if (!scrollEl) return;
+    const headers: DateHeaderOffset[] = [];
+    items.forEach((item, index) => {
+      if (item.kind !== 'header') return;
+      const cached = virtualizer.measurementsCache[index];
+      headers.push({ label: item.label, eventCount: item.count, start: cached ? cached.start : 0 });
+    });
+    const next = selectStickyDateHeader(headers, scrollEl.scrollTop);
+    setStickyHeader((prev) => (stickyDateHeaderEquals(prev, next) ? prev : next));
+  }, [containerRef, items, virtualizer]);
+
+  useEffect(() => {
+    const scrollEl = containerRef.current;
+    if (!scrollEl) return;
+    updateStickyHeader();
+    scrollEl.addEventListener('scroll', updateStickyHeader, { passive: true });
+    return () => scrollEl.removeEventListener('scroll', updateStickyHeader);
+  }, [containerRef, updateStickyHeader]);
+
   /* ---- empty state ---- */
   if (events.length === 0) {
     return (
@@ -338,53 +418,61 @@ export function GalleryView({
     );
   }
 
-  // Global (flattened) index of each date group's first event, for the lightbox
-  const groupStartIndices: number[] = [];
-  for (let i = 0, n = 0; i < dateGroups.length; i++) {
-    groupStartIndices.push(n);
-    n += dateGroups[i].events.length;
-  }
-
   return (
     <div className="max-w-6xl mx-auto px-2 sm:px-4 pb-8">
-      {dateGroups.map((group, groupIdx) => {
-        const startIndex = groupStartIndices[groupIdx];
-        const cards = group.events.map((event, eventIdx) => {
-          const idx = startIndex + eventIdx;
-          return (
-            <GalleryCard
-              key={event.id}
-              event={event}
-              isInItinerary={itinerary?.has(event.id) ?? false}
-              onItineraryToggle={onItineraryToggle}
-              friendsGoing={friendsByEvent?.get(event.id)}
-              liveUrgency={liveEventIds?.get(event.id)}
-              onClick={() => setLightboxEventIndex(idx)}
-            />
-          );
-        });
-
-        return (
-          <div key={group.dateISO}>
-            {/* Date header */}
-            <div className={`sticky top-0 z-[var(--z-sticky)] bg-[var(--theme-date-sep-bg)] px-3 sm:px-4 py-2 border-b border-[var(--theme-date-sep-border)] rounded-lg ${groupIdx > 0 ? 'mt-6' : ''}`}>
-              <div className="flex items-center justify-between">
-                <h2 className="text-base font-bold text-[var(--theme-date-sep-text)]">
-                  {group.label}
-                </h2>
-                <span className="text-xs text-[var(--theme-date-sep-muted)] font-medium">
-                  {group.events.length} event{group.events.length !== 1 ? 's' : ''}
-                </span>
-              </div>
-            </div>
-
-            {/* Grid */}
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 mt-3">
-              {cards}
+      {/* Sticky date header overlay; zero-height wrapper so it never shifts the grid. */}
+      <div className="sticky top-0 z-[var(--z-sticky)] h-0">
+        {stickyHeader && (
+          <div className="absolute top-0 left-0 w-full bg-[var(--theme-date-sep-bg)] px-3 sm:px-4 py-2 border-b border-[var(--theme-date-sep-border)] rounded-lg">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-[var(--theme-date-sep-text)]">{stickyHeader.label}</h2>
+              <span className="text-xs text-[var(--theme-date-sep-muted)] font-medium">
+                {stickyHeader.eventCount} event{stickyHeader.eventCount !== 1 ? 's' : ''}
+              </span>
             </div>
           </div>
-        );
-      })}
+        )}
+      </div>
+
+      <div style={{ height: `${virtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
+        {virtualizer.getVirtualItems().map((virtualRow) => {
+          const item = items[virtualRow.index];
+          if (!item) return null;
+          return (
+            <div
+              key={virtualRow.key}
+              data-index={virtualRow.index}
+              ref={virtualizer.measureElement}
+              style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${virtualRow.start}px)` }}
+            >
+              {item.kind === 'header' ? (
+                <div className={`bg-[var(--theme-date-sep-bg)] px-3 sm:px-4 py-2 border-b border-[var(--theme-date-sep-border)] rounded-lg ${item.first ? '' : 'mt-6'}`}>
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-base font-bold text-[var(--theme-date-sep-text)]">{item.label}</h2>
+                    <span className="text-xs text-[var(--theme-date-sep-muted)] font-medium">
+                      {item.count} event{item.count !== 1 ? 's' : ''}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-3 mt-3" style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+                  {item.events.map((event, i) => (
+                    <GalleryCard
+                      key={event.id}
+                      event={event}
+                      isInItinerary={itinerary?.has(event.id) ?? false}
+                      onItineraryToggle={onItineraryToggle}
+                      friendsGoing={friendsByEvent?.get(event.id)}
+                      liveUrgency={liveEventIds?.get(event.id)}
+                      onClick={() => setLightboxEventIndex(item.startIndex + i)}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
 
       {/* Flyer lightbox with prev/next navigation */}
       {lightboxEventIndex !== null && lightboxImageUrl && lightboxEvent && (

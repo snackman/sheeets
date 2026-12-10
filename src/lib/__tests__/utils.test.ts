@@ -6,6 +6,8 @@ import {
   isFreeEvent,
   normalizeAddress,
   formatDateLabel,
+  formatTimeRange,
+  venueLabel,
 } from '../utils';
 
 describe('parseDateToISO', () => {
@@ -213,5 +215,39 @@ describe('formatDateLabel', () => {
 
   it('formats "2026-12-25" as "Fri, Dec 25"', () => {
     expect(formatDateLabel('2026-12-25')).toBe('Fri, Dec 25');
+  });
+});
+
+describe('formatTimeRange', () => {
+  it('joins start and end', () => {
+    expect(formatTimeRange({ startTime: '6:00p', endTime: '9:00p' })).toBe('6:00p-9:00p');
+  });
+
+  it('shows just the start when there is no end', () => {
+    expect(formatTimeRange({ startTime: '6:00p', endTime: '' })).toBe('6:00p');
+  });
+
+  it('says "All day" for all-day events and for the 12:00a-11:59p stand-in', () => {
+    expect(formatTimeRange({ isAllDay: true, startTime: '12:00a', endTime: '11:59p' })).toBe('All day');
+    expect(formatTimeRange({ isAllDay: false, startTime: '12:00a', endTime: '11:59p' })).toBe('All day');
+    expect(formatTimeRange({ isAllDay: true, startTime: '', endTime: '' })).toBe('All day');
+  });
+
+  it('does not call a late-night event all day', () => {
+    expect(formatTimeRange({ startTime: '12:00a', endTime: '2:00a' })).toBe('12:00a-2:00a');
+  });
+});
+
+describe('venueLabel', () => {
+  it('shortens a normal address', () => {
+    expect(venueLabel('Improper City 3201 Walnut St #107, Denver, CO 80205, USA')).toBe('Improper City 3201 Walnut St #107');
+  });
+
+  it('falls back to the first filled segment when the venue part is empty', () => {
+    expect(venueLabel(', Miami Beach, FL')).toBe('Miami Beach');
+  });
+
+  it('is empty for no address', () => {
+    expect(venueLabel('')).toBe('');
   });
 });

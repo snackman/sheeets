@@ -668,11 +668,18 @@ export function EventApp({ initialConference, initialEvents, initialConferenceTa
         checkInLoading={checkInLoading}
       />
 
-      <SponsorsTicker
-        sponsors={resolvedSponsors}
-        conference={filters.conference}
-        onSponsorClick={handleTickerSponsorClick}
-      />
+      {/* Folds away with the filter bar while scrolling (phones; always shown on lg) */}
+      <div className={`shrink-0 transition-all duration-200 ${
+        (viewMode === 'table' || viewMode === 'list' || viewMode === 'gallery') && contentScrolled && !filtersExpanded
+          ? 'lg:overflow-visible lg:max-h-none overflow-hidden max-h-0'
+          : ''
+      }`}>
+        <SponsorsTicker
+          sponsors={resolvedSponsors}
+          conference={filters.conference}
+          onSponsorClick={handleTickerSponsorClick}
+        />
+      </div>
 
       {/* Filter bar -- collapses on scroll down in table/list views */}
       <div className={

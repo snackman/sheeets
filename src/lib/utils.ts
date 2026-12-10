@@ -105,6 +105,28 @@ export function isSafeHttpUrl(url: string | null | undefined): url is string {
   }
 }
 
+/**
+ * Display text for an event's time span. All-day events, and the sheet's
+ * "12:00a-11:59p" stand-in for them, read "All day".
+ */
+export function formatTimeRange(event: { isAllDay?: boolean; startTime: string; endTime?: string }): string {
+  const start = (event.startTime || '').trim().toLowerCase();
+  const end = (event.endTime || '').trim().toLowerCase();
+  const isFullDay = start === '12:00a' && end === '11:59p';
+  if (event.isAllDay || isFullDay) return 'All day';
+  return `${event.startTime}${event.endTime ? `-${event.endTime}` : ''}`;
+}
+
+/**
+ * A readable venue label for an address. Falls back to the first non-empty
+ * segment when the usual shortening leaves nothing (e.g. ", Miami Beach, FL").
+ */
+export function venueLabel(address: string): string {
+  const short = shortenAddress(address).trim();
+  if (short) return short;
+  return (address || '').split(/[,·|]/).map((s) => s.trim()).find(Boolean) ?? '';
+}
+
 /** Like isSafeHttpUrl, but also allows mailto: links (e.g. "Get in touch" CTAs). */
 export function isSafeLinkUrl(url: string | null | undefined): url is string {
   if (!url || typeof url !== 'string') return false;
