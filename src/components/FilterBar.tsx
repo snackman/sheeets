@@ -637,7 +637,7 @@ export const FilterBar = memo(function FilterBar({
             )}
 
             {/* Sticky footer: close the panel and show the live result count */}
-            <div className="sticky bottom-0 -mx-2 sm:mx-0 px-2 sm:px-0 pt-2 pb-1 bg-[var(--theme-bg-filter)] border-t border-[var(--theme-filter-control-border)]">
+            <div className="sm:hidden sticky bottom-0 -mx-2 px-2 pt-2 pb-1 bg-[var(--theme-bg-filter)] border-t border-[var(--theme-filter-control-border)]">
               <button
                 onClick={() => setExpanded(false)}
                 className="w-full min-h-11 rounded-lg text-sm font-semibold bg-[var(--theme-accent)] text-[var(--theme-accent-text)] hover:opacity-90 active:opacity-90 transition-opacity cursor-pointer"

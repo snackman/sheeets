@@ -601,7 +601,11 @@ export function EventApp({ initialConference, initialEvents, initialConferenceTa
   );
 
   const handleOnboardingDismiss = useCallback(() => {
-    localStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETED, '1');
+    try {
+      localStorage.setItem(STORAGE_KEYS.ONBOARDING_COMPLETED, '1');
+    } catch {
+      // storage unavailable (private mode / blocked) — still close
+    }
     setShowOnboarding(false);
   }, [setShowOnboarding]);
 

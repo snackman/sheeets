@@ -152,6 +152,12 @@ export function MapView({
     if (b) setBounds(b.toArray().flat() as Bounds);
   }, []);
 
+  // react-map-gl skips onMove for prop-driven camera changes (conference switch,
+  // onboarding), so re-read the bounds whenever the view state changes.
+  useEffect(() => {
+    syncBounds(mapRef.current);
+  }, [viewState, syncBounds]);
+
   // Re-center when the events center changes significantly (e.g. switching conferences)
   // Skip if no located events (e.g. "Now" mode filters everything out)
   useEffect(() => {
@@ -241,16 +247,21 @@ export function MapView({
     [locationMarkers]
   );
   const clusterZoom = Math.floor(viewState.zoom);
+  // Itinerary view keeps every numbered pin visible, so no clustering there
   const visibleItems = useMemo(
-    () => getClustersInView(clusterIndex, padBounds(bounds), clusterZoom),
-    [clusterIndex, bounds, clusterZoom]
+    () => isItineraryView
+      ? locationMarkers.map(({ event, key }) => ({ type: 'point' as const, key, lat: event.lat!, lng: event.lng! }))
+      : getClustersInView(clusterIndex, padBounds(bounds), clusterZoom),
+    [clusterIndex, bounds, clusterZoom, isItineraryView, locationMarkers]
   );
   const clusters = useMemo(() => visibleItems.filter((i) => i.type === 'cluster'), [visibleItems]);
   // Unclustered locations keep their original order (featured last, on top)
+  // Keyed on the joined ids so panning within the same set doesn't re-run label placement
+  const visibleKeyString = visibleItems.flatMap((i) => (i.type === 'point' ? [i.key] : [])).join('|');
   const visibleMarkers = useMemo(() => {
-    const keys = new Set(visibleItems.flatMap((i) => (i.type === 'point' ? [i.key] : [])));
+    const keys = new Set(visibleKeyString.split('|'));
     return locationMarkers.filter((m) => keys.has(m.key));
-  }, [visibleItems, locationMarkers]);
+  }, [visibleKeyString, locationMarkers]);
 
   const handleClusterClick = useCallback(
     (clusterId: number, lat: number, lng: number) => {
@@ -521,6 +532,7 @@ export function MapView({
       {...viewState}
       onMove={(evt) => { setViewState(evt.viewState); syncBounds(mapRef.current); }}
       onLoad={() => syncBounds(mapRef.current)}
+      onResize={() => syncBounds(mapRef.current)}
       onClick={handleMapClick}
       mapStyle={mapStyle}
       mapboxAccessToken={mapboxToken}

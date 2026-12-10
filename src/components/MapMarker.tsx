@@ -248,7 +248,7 @@ export function ClusterMarker({ latitude, longitude, locationCount, eventCount, 
       <button
         type="button"
         onClick={handleClick}
-        className="flex items-center justify-center rounded-full cursor-pointer font-bold text-sm shadow-lg border-2 transition-transform hover:scale-110 active:scale-95 focus:outline-none bg-[var(--theme-marker-badge-bg)] text-[var(--theme-marker-badge-text)] border-[var(--theme-map-pin-night)]"
+        className="flex items-center justify-center rounded-full cursor-pointer font-bold text-sm shadow-lg border-2 transition-transform hover:scale-110 active:scale-95 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)] focus-visible:ring-offset-2 bg-[var(--theme-marker-badge-bg)] text-[var(--theme-marker-badge-text)] border-[var(--theme-map-pin-night)]"
         style={{ width: size, height: size }}
         aria-label={`${eventCount} events at ${locationCount} locations, zoom in`}
         title={`${eventCount} events`}
