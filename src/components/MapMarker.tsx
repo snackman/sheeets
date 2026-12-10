@@ -220,3 +220,41 @@ export function MapMarker({
     </Marker>
   );
 }
+
+interface ClusterMarkerProps {
+  latitude: number;
+  longitude: number;
+  /** Number of distinct locations grouped in this cluster. */
+  locationCount: number;
+  /** Total events across those locations. */
+  eventCount: number;
+  onClick: () => void;
+}
+
+/** Numbered bubble standing in for several nearby pins; click zooms in. */
+export function ClusterMarker({ latitude, longitude, locationCount, eventCount, onClick }: ClusterMarkerProps) {
+  const handleClick = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      onClick();
+    },
+    [onClick]
+  );
+  // Grow gently with size so dense areas read as heavier
+  const size = locationCount >= 50 ? 60 : locationCount >= 15 ? 52 : 44;
+
+  return (
+    <Marker latitude={latitude} longitude={longitude} anchor="center">
+      <button
+        type="button"
+        onClick={handleClick}
+        className="flex items-center justify-center rounded-full cursor-pointer font-bold text-sm shadow-lg border-2 transition-transform hover:scale-110 active:scale-95 focus:outline-none bg-[var(--theme-marker-badge-bg)] text-[var(--theme-marker-badge-text)] border-[var(--theme-map-pin-night)]"
+        style={{ width: size, height: size }}
+        aria-label={`${eventCount} events at ${locationCount} locations, zoom in`}
+        title={`${eventCount} events`}
+      >
+        {eventCount}
+      </button>
+    </Marker>
+  );
+}

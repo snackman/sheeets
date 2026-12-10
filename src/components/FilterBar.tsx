@@ -17,6 +17,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/lib/supabase';
 import { zonedDateISO } from '@/lib/zoned-time';
 import { TimeFilter } from './TimeFilter';
+import { showEventsLabel } from '@/lib/filter-labels';
 
 interface FilterBarProps {
   filters: FilterState;
@@ -49,6 +50,8 @@ interface FilterBarProps {
   onExpandedChange?: (expanded: boolean) => void;
   friendEventCount: number;
   orgEventCount: number;
+  /** Live count of events matching the current filters (shown on the panel's footer button). */
+  resultCount: number;
 }
 
 export const FilterBar = memo(function FilterBar({
@@ -82,6 +85,7 @@ export const FilterBar = memo(function FilterBar({
   onExpandedChange,
   friendEventCount,
   orgEventCount,
+  resultCount,
 }: FilterBarProps) {
   const [expanded, setExpandedRaw] = useState(false);
   const setExpanded = (v: boolean) => { setExpandedRaw(v); onExpandedChange?.(v); };
@@ -357,7 +361,7 @@ export const FilterBar = memo(function FilterBar({
                             aria-pressed={isActive}
                           >
                             {Icon && <Icon className="w-3.5 h-3.5" />}
-                            <span className="hidden sm:inline">{vibe}</span>
+                            <span>{vibe}</span>
                             <span className={clsx('text-xs hidden sm:inline', isActive ? 'opacity-70' : 'opacity-60')}>
                               ({count})
                             </span>
@@ -547,7 +551,7 @@ export const FilterBar = memo(function FilterBar({
                             aria-pressed={isActive}
                           >
                             {Icon && <Icon className="w-3.5 h-3.5" />}
-                            <span className="hidden sm:inline">{vibe}</span>
+                            <span>{vibe}</span>
                             <span className={clsx('text-xs hidden sm:inline', isActive ? 'opacity-70' : 'opacity-60')}>
                               ({count})
                             </span>
@@ -606,7 +610,7 @@ export const FilterBar = memo(function FilterBar({
                             aria-pressed={isActive}
                           >
                             {Icon && <Icon className="w-3.5 h-3.5" />}
-                            <span className="hidden sm:inline">{vibe}</span>
+                            <span>{vibe}</span>
                             <span className={clsx('text-xs hidden sm:inline', isActive ? 'opacity-70' : 'opacity-60')}>
                               ({count})
                             </span>
@@ -631,6 +635,16 @@ export const FilterBar = memo(function FilterBar({
                 </button>
               </div>
             )}
+
+            {/* Sticky footer: close the panel and show the live result count */}
+            <div className="sticky bottom-0 -mx-2 sm:mx-0 px-2 sm:px-0 pt-2 pb-1 bg-[var(--theme-bg-filter)] border-t border-[var(--theme-filter-control-border)]">
+              <button
+                onClick={() => setExpanded(false)}
+                className="w-full min-h-11 rounded-lg text-sm font-semibold bg-[var(--theme-accent)] text-[var(--theme-accent-text)] hover:opacity-90 active:opacity-90 transition-opacity cursor-pointer"
+              >
+                {showEventsLabel(resultCount)}
+              </button>
+            </div>
           </div>
         )}
       </div>

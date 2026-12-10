@@ -14,7 +14,7 @@ import { trackLocateMe } from '@/lib/analytics';
 import { trackEvent } from '@/lib/event-tracking';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
-import { MapMarker } from './MapMarker';
+import { MapMarker, ClusterMarker } from './MapMarker';
 import { EventPopup, MultiEventPopup } from './EventPopup';
 import { POIMarker } from './POIMarker';
 import { POIPopup } from './POIPopup';
@@ -23,6 +23,8 @@ import { FriendMarker } from './FriendMarker';
 import { VenueFriendMarker } from './VenueFriendMarker';
 import type { VenuePin } from '@/lib/venue-pins';
 import { isLightTheme } from '@/lib/themes';
+import { buildClusterIndex, getClustersInView, getClusterExpansionZoom, padBounds } from '@/lib/map-clusters';
+import type { Bounds } from '@/lib/map-clusters';
 
 interface MapViewProps {
   events: ETHDenverEvent[];
@@ -142,6 +144,13 @@ export function MapView({
     longitude: eventsCenter?.lng ?? mapCenter.lng,
     zoom: 12,
   });
+  // Visible map bounds [west, south, east, north]; null until the map has loaded
+  const [bounds, setBounds] = useState<Bounds | null>(null);
+  const syncBounds = useCallback((map: MapRef | null | undefined) => {
+    if (!map) return;
+    const b = map.getBounds();
+    if (b) setBounds(b.toArray().flat() as Bounds);
+  }, []);
 
   // Re-center when the events center changes significantly (e.g. switching conferences)
   // Skip if no located events (e.g. "Now" mode filters everything out)
@@ -226,6 +235,34 @@ export function MapView({
     return result;
   }, [events, colocatedMap]);
 
+  // Cluster nearby locations at low zoom so the map stays readable
+  const clusterIndex = useMemo(
+    () => buildClusterIndex(locationMarkers.map(({ event, key, count }) => ({ key, lat: event.lat!, lng: event.lng!, count }))),
+    [locationMarkers]
+  );
+  const clusterZoom = Math.floor(viewState.zoom);
+  const visibleItems = useMemo(
+    () => getClustersInView(clusterIndex, padBounds(bounds), clusterZoom),
+    [clusterIndex, bounds, clusterZoom]
+  );
+  const clusters = useMemo(() => visibleItems.filter((i) => i.type === 'cluster'), [visibleItems]);
+  // Unclustered locations keep their original order (featured last, on top)
+  const visibleMarkers = useMemo(() => {
+    const keys = new Set(visibleItems.flatMap((i) => (i.type === 'point' ? [i.key] : [])));
+    return locationMarkers.filter((m) => keys.has(m.key));
+  }, [visibleItems, locationMarkers]);
+
+  const handleClusterClick = useCallback(
+    (clusterId: number, lat: number, lng: number) => {
+      setPopupEvent(null);
+      setPopupEvents(null);
+      setPopupCoords(null);
+      const zoom = getClusterExpansionZoom(clusterIndex, clusterId);
+      mapRef.current?.flyTo({ center: [lng, lat], zoom, duration: 500 });
+    },
+    [clusterIndex]
+  );
+
   // Itinerary ordering: assign 1-based numbers sorted by date then start time
   const itineraryOrderMap = useMemo(() => {
     if (!isItineraryView) return new Map<string, number>();
@@ -247,7 +284,7 @@ export function MapView({
   const labelPlacements = useMemo(() => {
     const placements = new Map<string, { offsetX: number; offsetY: number; leader: boolean }>();
     const map = mapRef.current;
-    if (!map || locationMarkers.length === 0) return placements;
+    if (!map || visibleMarkers.length === 0) return placements;
 
     const PIN_R = 15;      // pin half-size + tap padding
     const LABEL_W = 144;   // max-w-[140px] + horizontal padding
@@ -257,7 +294,7 @@ export function MapView({
 
     // Project all markers to screen pixel coordinates
     const projected: { key: string; sx: number; sy: number }[] = [];
-    for (const { event, key } of locationMarkers) {
+    for (const { event, key } of visibleMarkers) {
       try {
         const pt = map.project([event.lng!, event.lat!]);
         projected.push({ key, sx: pt.x, sy: pt.y });
@@ -362,7 +399,7 @@ export function MapView({
     return placements;
   // Recalculate on zoom changes (relative positions are stable during pan)
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [locationMarkers, viewState.zoom]);
+  }, [visibleMarkers, viewState.zoom]);
 
   const handleMarkerClick = useCallback(
     (event: ETHDenverEvent, lat: number, lng: number) => {
@@ -482,7 +519,8 @@ export function MapView({
     <MapGL
       ref={mapRef}
       {...viewState}
-      onMove={(evt) => setViewState(evt.viewState)}
+      onMove={(evt) => { setViewState(evt.viewState); syncBounds(mapRef.current); }}
+      onLoad={() => syncBounds(mapRef.current)}
       onClick={handleMapClick}
       mapStyle={mapStyle}
       mapboxAccessToken={mapboxToken}
@@ -543,7 +581,20 @@ export function MapView({
         <POIMarker key={poi.id} poi={poi} onSelect={handlePOISelect} isOwn={poi.user_id === user?.id} zoom={viewState.zoom} />
       ))}
 
-      {locationMarkers.map(({ event, key, count }) => {
+      {clusters.map((c) =>
+        c.type === 'cluster' ? (
+          <ClusterMarker
+            key={`cluster-${c.id}`}
+            latitude={c.lat}
+            longitude={c.lng}
+            locationCount={c.locationCount}
+            eventCount={c.eventCount}
+            onClick={() => handleClusterClick(c.id, c.lat, c.lng)}
+          />
+        ) : null
+      )}
+
+      {visibleMarkers.map(({ event, key, count }) => {
         const colocated = colocatedMap.get(key);
         // Always show the first event's details on the pin label
         const markerLabel = event.name;
