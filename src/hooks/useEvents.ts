@@ -93,8 +93,11 @@ export function useEvents(initialEvents?: ETHDenverEvent[], conference?: string)
       writeCache(data);
       allLoaded.current = true;
       const now = Date.now();
+      // Keep data we already hold (e.g. an archived past conference that the
+      // active-only /api/events list doesn't include).
+      const held = new Set(loadedAt.current.keys());
       for (const e of data) loadedAt.current.set(e.conference, now);
-      setEvents(data);
+      setEvents((prev) => [...data.filter((e) => !held.has(e.conference)), ...prev.filter((e) => held.has(e.conference))]);
     } catch (e) {
       const stale = readStaleCache();
       if (stale && !hasInitial.current) {

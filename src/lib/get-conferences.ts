@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { FALLBACK_TABS, getActiveConferences, conferenceToTab, isConferencePast } from './conferences';
+import { FALLBACK_TABS, getActiveConferences, conferenceToTab, isConferencePast, findConference, pickCurrentConference } from './conferences';
 import type { TabConfig } from './conferences';
 import type { ConferenceConfig } from './types';
 
@@ -101,4 +101,14 @@ export async function getUpcomingConferences(): Promise<ConferenceConfig[]> {
   } catch {
     return [];
   }
+}
+
+/** Server-side: the config for a slug or name (hidden/past included), if any. */
+export async function getConferenceConfigBySlug(slugOrName: string): Promise<ConferenceConfig | undefined> {
+  return findConference(await fetchAllConferenceConfigs(), slugOrName);
+}
+
+/** Server-side: the conference to link to from an archive page (see pickCurrentConference). */
+export async function getCurrentConference(): Promise<ConferenceConfig | undefined> {
+  return pickCurrentConference(await fetchAllConferenceConfigs());
 }

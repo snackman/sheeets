@@ -36,6 +36,7 @@ import { resolveItemVariants, getVisitorId } from '@/lib/ab-testing';
 import { Header } from './Header';
 import { FilterBar } from './FilterBar';
 import { OnboardingBanner } from './OnboardingBanner';
+import { ArchiveBanner, type ArchiveNotice } from './ArchiveBanner';
 import { ViewToolbar } from './ViewToolbar';
 import { ListView } from './ListView';
 import { GalleryView } from './GalleryView';
@@ -89,7 +90,7 @@ function readOnboardingPending(): boolean {
   }
 }
 
-export function EventApp({ initialConference, initialEvents, initialConferenceTabs }: { initialConference?: string; initialEvents?: ETHDenverEvent[]; initialConferenceTabs?: TabConfig[] }) {
+export function EventApp({ initialConference, initialEvents, initialConferenceTabs, archiveNotice }: { initialConference?: string; initialEvents?: ETHDenverEvent[]; initialConferenceTabs?: TabConfig[]; archiveNotice?: ArchiveNotice }) {
   const { config } = useAdminConfig();
   const { tabs: conferenceTabs } = useConferenceTabs(initialConferenceTabs);
   const {
@@ -737,6 +738,8 @@ export function EventApp({ initialConference, initialEvents, initialConferenceTa
           </div>
         )}
       </div>
+
+      {archiveNotice && filters.conference === archiveNotice.name && <ArchiveBanner notice={archiveNotice} />}
 
       {showOnboardingBanner && (
         <OnboardingBanner onOpen={handleOpenIntro} onDismiss={handleOnboardingDismiss} />

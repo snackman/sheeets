@@ -3,12 +3,23 @@ import { notFound } from 'next/navigation';
 import type { Metadata } from 'next';
 import { EventApp } from '@/components/EventApp';
 import { FALLBACK_TABS, getTabBySlug, withCurrentTab } from '@/lib/constants';
-import { getAllConferenceTabs, getConferenceTabs } from '@/lib/get-conferences';
-import { fetchEventsCached } from '@/lib/fetch-events-cached';
+import { getAllConferenceTabs, getConferenceTabs, getConferenceConfigBySlug, getCurrentConference } from '@/lib/get-conferences';
+import { fetchEventsCached, fetchArchiveEventsCached } from '@/lib/fetch-events-cached';
+import { isConferencePast } from '@/lib/conferences';
+import type { TabConfig } from '@/lib/conferences';
+import type { ETHDenverEvent } from '@/lib/types';
 import { buildCollectionPageJsonLd, buildBreadcrumbJsonLd, serializeJsonLd } from '@/lib/json-ld';
 
 // Revalidate every 60s so new conferences/events appear without a redeploy
 export const revalidate = 60;
+
+/** Events for a conference tab: archive fetch when it's past, else the active list. */
+async function loadConferenceEvents(tab: TabConfig): Promise<{ events: ETHDenverEvent[]; isPast: boolean }> {
+  const conf = await getConferenceConfigBySlug(tab.slug);
+  const isPast = !!conf && isConferencePast(conf);
+  const all = isPast ? await fetchArchiveEventsCached(tab) : await fetchEventsCached();
+  return { events: all.filter((e) => e.conference === tab.name), isPast };
+}
 
 export function generateStaticParams() {
   // Use fallback tabs for build-time static generation (guaranteed)
@@ -25,8 +36,8 @@ export async function generateMetadata({
   const tab = getTabBySlug(slug, allTabs);
   if (!tab) return {};
 
-  const allEvents = await fetchEventsCached();
-  const count = allEvents.filter((e) => e.conference === tab.name).length;
+  const { events: metaEvents } = await loadConferenceEvents(tab);
+  const count = metaEvents.length;
 
   return {
     title: `${tab.name} Side Events`,
@@ -69,8 +80,11 @@ export default async function ConferencePage({ params }: { params: Promise<{ slu
 
   const initialConferenceTabs = withCurrentTab(publicTabs, tab);
 
-  const allEvents = await fetchEventsCached();
-  const conferenceEvents = allEvents.filter((e) => e.conference === tab.name);
+  const { events: conferenceEvents, isPast } = await loadConferenceEvents(tab);
+  const current = isPast ? await getCurrentConference() : undefined;
+  const archiveNotice = isPast
+    ? { name: tab.name, current: current ? { name: current.name, slug: current.slug } : null }
+    : undefined;
 
   const collectionJsonLd = buildCollectionPageJsonLd(tab.name, tab.slug, conferenceEvents);
   const breadcrumbJsonLd = buildBreadcrumbJsonLd(tab.name, tab.slug);
@@ -90,6 +104,7 @@ export default async function ConferencePage({ params }: { params: Promise<{ slu
           initialConference={tab.name}
           initialEvents={conferenceEvents}
           initialConferenceTabs={initialConferenceTabs}
+          archiveNotice={archiveNotice}
         />
       </Suspense>
     </>
