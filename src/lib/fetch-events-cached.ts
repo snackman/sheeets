@@ -1,6 +1,7 @@
 import { unstable_cache, revalidateTag } from 'next/cache';
 import { fetchEvents } from './fetch-events';
 import { getConferenceTabs } from './get-conferences';
+import type { TabConfig } from './conferences';
 import { getRuntimeGeocodedAddresses } from './geocoded-addresses';
 import { ETHDenverEvent } from './types';
 
@@ -32,6 +33,19 @@ export const fetchEventsCached: () => Promise<ETHDenverEvent[]> = unstable_cache
   ['events-all'],
   { revalidate: 300, tags: [EVENTS_CACHE_TAG] }, // 5 minutes
 );
+
+/**
+ * Events for a single past conference. `fetchEventsCached` only covers active
+ * conferences, so archive pages fetch their own tab here. Cached per gid for
+ * an hour (past data rarely changes) and tagged for admin invalidation.
+ */
+export async function fetchArchiveEventsCached(tab: TabConfig): Promise<ETHDenverEvent[]> {
+  return unstable_cache(
+    async () => fetchEvents(await getRuntimeGeocodedAddresses(), [tab]),
+    ['events-archive', String(tab.gid)],
+    { revalidate: 3600, tags: [EVENTS_CACHE_TAG] },
+  )();
+}
 
 /**
  * Expire the events cache immediately. Call from route handlers after writing

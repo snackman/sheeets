@@ -33,6 +33,24 @@ export function getActiveConferences(allConfs: ConferenceConfig[]): ConferenceCo
     .sort((a, b) => a.startDate.localeCompare(b.startDate));
 }
 
+/** Find a conference config by URL slug or display name (case-insensitive). */
+export function findConference(allConfs: ConferenceConfig[], needle: string): ConferenceConfig | undefined {
+  const n = needle.trim().toLowerCase();
+  return allConfs.find((c) => c.slug.toLowerCase() === n || c.name.toLowerCase() === n);
+}
+
+/**
+ * The conference an archive page should point visitors to: the first active
+ * one, else the first upcoming non-hidden one, else undefined.
+ */
+export function pickCurrentConference(allConfs: ConferenceConfig[]): ConferenceConfig | undefined {
+  const active = getActiveConferences(allConfs);
+  if (active.length > 0) return active[0];
+  return allConfs
+    .filter((c) => !c.hidden && !isConferencePast(c))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+}
+
 /** Tab format used by fetchEvents and other consumers */
 export interface TabConfig {
   gid: number;
